@@ -1,13 +1,15 @@
 # Zen C Tour - Syntax Cheat Sheet
 
-Source: Zen C tour, pages 1-17 (https://docs.zenc-lang.org/tour/...) and the standard library overview (https://docs.zenc-lang.org/std/).
+Source: Zen C tour, pages 1-17 (https://zenc-lang-ce.github.io/docs/tour/...), the standard library overview, and the 0.4.4 to 0.5 migration guide. Updated for Zen C 0.5.x.
 
-Caveat: code blocks are copied from the docs as fetched. Prose is condensed. Items marked "not documented" were not covered by the tour.
+Caveat: prose is condensed. Items marked "not documented" were not covered by the tour.
+
+0.5 reminders: `print`, `println`, `eprint` and `eprintln` are functions of `std/io.zc` that take ONE string, so `import "std/io.zc"` is needed. Only `f"..."` interpolates. Lambdas and `match` arms use `=>`. `autofree`, `async`/`await`, `unless`, `guard`, `repeat` and `do...while` are removed.
 
 ---
 
 ## 1. Variables and Constants
-URL: https://docs.zenc-lang.org/tour/01-variables-constants/
+URL: https://zenc-lang-ce.github.io/docs/tour/01-variables-constants/
 
 ```
 def MAX_SIZE = 1024;
@@ -29,7 +31,7 @@ let y: const int = 10;  // Read-only (Type qualified)
 ---
 
 ## 2. Primitive Types
-URL: https://docs.zenc-lang.org/tour/02-primitive-types/
+URL: https://zenc-lang-ce.github.io/docs/tour/02-primitive-types/
 
 Integer types:
 - `int`, `uint`: 32-bit signed / unsigned. `int` is guaranteed 32-bit on all architectures.
@@ -38,7 +40,7 @@ Integer types:
 - `isize`, `usize`: pointer-sized. Use for indexing and pointer arithmetic.
 - `byte`: alias for `U8`.
 - `iN`, `uN` (e.g. `i256`, `u42`): arbitrary bit-width, mapped to C23 `_BitInt(N)`.
-- C interop: `c_char`, `c_uchar`, `c_short`, `c_ushort`, `c_int`, `c_uint`, `c_long`, `c_ulong`, `c_longlong`, `c_ulonglong`. Use only for FFI (sizes vary by platform).
+- C interop: `c_char`, `c_uchar`, `c_short`, `c_ushort`, `c_int`, `c_uint`, `c_long`, `c_ulong`, `c_longlong`, `c_ulonglong` (0.4.x names `c_long_long`/`c_ulong_long` are gone). Use only for FFI (sizes vary by platform).
 
 Other types:
 - `F32`/`f32`, `F64`/`f64`: floats.
@@ -58,32 +60,33 @@ Literals:
 Runes and casts (docs example):
 ```
 import "std.zc"
+import "std/io.zc"
 
 fn main() {
     let c = 'a';
-    println "The character '{c}' has a code of {(int)c} in ASCII/Unicode";
+    println(f"The character '{c}' has a code of {(int)c} in ASCII/Unicode");
 
     let code = 97;
-    println "The code {code} corresponds to the character {(char)code}";
+    println(f"The code {code} corresponds to the character {(char)code}");
 
     let r: rune = '🚀';
-    println "The rune '{r}' has a code of {(uint)r} in Unicode";
-    
+    println(f"The rune '{r}' has a code of {(uint)r} in Unicode");
+
     let r_code: uint = 128640;
-    println "The code {r_code} corresponds to the rune '{(rune)r_code}'";
+    println(f"The code {r_code} corresponds to the rune '{(rune)r_code}'");
 
     let r_esc: rune = '\u{2764}';
-    println "The rune '{r_esc}' has code {(uint)r_esc} (0x{(uint)r_esc:X})";
+    println(f"The rune '{r_esc}' has code {(uint)r_esc} (0x{(uint)r_esc:X})");
 }
 ```
 - Cast syntax: `(type)expr`, e.g. `(int)c`, `(char)code`, `(rune)r_code`.
-- Format specifier inside braces: `{expr:X}` prints hex.
+- Format specifier inside the braces of an `f"..."`: `{expr:X}` prints hex.
 - Rune literals: `'a'`, `'🚀'`, `'\u{2764}'`.
 
 ---
 
 ## 3. Aggregate Types
-URL: https://docs.zenc-lang.org/tour/03-aggregate-types/
+URL: https://zenc-lang-ce.github.io/docs/tour/03-aggregate-types/
 
 Arrays (fixed size, value semantics):
 ```
@@ -208,7 +211,7 @@ fn main() {
 ---
 
 ## 4. Functions & Lambdas
-URL: https://docs.zenc-lang.org/tour/04-functions-lambdas/
+URL: https://zenc-lang-ce.github.io/docs/tour/04-functions-lambdas/
 
 Functions and named args:
 ```
@@ -224,7 +227,7 @@ Const arguments (type qualifier, not a manifest constant):
 ```
 fn print_val(v: const int) {
     // v = 10; // Error: Cannot assign to const variable
-    println "{v}";
+    println(f"{v}");
 }
 ```
 
@@ -240,7 +243,7 @@ fn offset(val: int, pad: int = 10 * 2) -> int {   // evaluated at call site
 
 struct Config { debug: bool; }
 fn init(cfg: Config = Config { debug: true }) {
-    if cfg.debug { println "Debug Mode"; }
+    if cfg.debug { println("Debug Mode"); }
 }
 
 fn main() {
@@ -253,8 +256,9 @@ fn main() {
 Lambdas (closures):
 ```
 let factor = 2;
-let doubler = x -> x * factor;                        // Arrow syntax
+let doubler = x => x * factor;                        // Arrow syntax
 let full = fn(x: int) -> int { return x * factor; };  // Block syntax
+let inferred = fn(x: int) { return x * factor; };     // Block syntax, return type inferred
 
 // Capture by reference (block)
 let val = 10;
@@ -262,20 +266,26 @@ let modify = fn[&]() { val += 1; };
 modify(); // val is now 11
 
 // Capture by reference (arrow)
-let modify_arrow = [&] x -> val += x;
+let modify_arrow = [&] x => val += x;
 modify_arrow(5); // val is now 16
 
 // Multiple arguments
-let sum_into = [&] (a, b) -> val += (a + b);
+let sum_into = [&] (a, b) => val += (a + b);
 sum_into(2, 2); // val is now 20
 
 // Capture by value
 let original = 100;
-let implicit = x -> original + x;       // implicit capture by value (no brackets)
-let explicit = [=] x -> original + x;   // explicit capture by value
-// let fail = x -> original += x;       // Error: cannot assign to captured value
+let implicit = x => original + x;       // implicit capture by value (no brackets)
+let explicit = [=] x => original + x;   // explicit capture by value
+
+// A value capture is the closure's own copy: the body may change it,
+// the closure keeps it between calls, the original does not change.
+let count = 0;
+let next = fn() -> int { count += 1; return count; };
+next(); next();                         // returns 1, then 2; count is still 0
 ```
 - Default capture is by value. `[&]` captures by reference. `fn[&]()` is block syntax with capture.
+- Lambdas and `match` arms use `=>`. `->` is only member access through a pointer and the return-type arrow: `x -> x * 2` is no longer a lambda (`p->value` reads a field). In the block form, `-> T` can be left out: it is inferred from the `return` values, or `void`.
 
 Raw C function pointers (no closure overhead, C interop):
 ```
@@ -303,16 +313,16 @@ fn log(lvl: int, fmt: char*, ...) {
 ---
 
 ## 5. Control Flow
-URL: https://docs.zenc-lang.org/tour/05-control-flow/
+URL: https://zenc-lang-ce.github.io/docs/tour/05-control-flow/
 
 Conditionals:
 ```
 if x > 10 {
-    print "Large";
+    print("Large");
 } else if x > 5 {
-    print "Medium";
+    print("Medium");
 } else {
-    print "Small";
+    print("Small");
 }
 
 let y = x > 10 ? 1 : 0;                                              // ternary
@@ -323,21 +333,21 @@ let category = if (x > 100) { "huge" } else if (x > 10) { "large" } else { "smal
 Match (powerful alternative to `switch`):
 ```
 match val {
-    1         => { print "One" },
-    2 || 3    => { print "Two or Three" },    // OR with ||
-    4 or 5    => { print "Four or Five" },    // OR with 'or'
-    6, 7, 8   => { print "Six to Eight" },    // OR with comma
-    10 .. 15  => { print "10 to 14" },        // Exclusive range (Legacy)
-    10 ..< 15 => { print "10 to 14" },        // Exclusive range (Explicit)
-    20 ..= 25 => { print "20 to 25" },        // Inclusive range
-    _         => { print "Other" },
+    1         => { print("One") },
+    2 || 3    => { print("Two or Three") },    // OR with ||
+    4 or 5    => { print("Four or Five") },    // OR with 'or'
+    6, 7, 8   => { print("Six to Eight") },    // OR with comma
+    10 .. 15  => { print("10 to 14") },        // Exclusive range (Legacy)
+    10 ..< 15 => { print("10 to 14") },        // Exclusive range (Explicit)
+    20 ..= 25 => { print("20 to 25") },        // Inclusive range
+    _         => { print("Other") },
 }
 
 // Destructuring enums
 match shape {
-    Shape::Circle(r)   => { println "Radius: {r}" },
-    Shape::Rect(w, h)  => { println "Area: {w*h}" },
-    Shape::Point       => { println "Point" },
+    Shape::Circle(r)   => { println(f"Radius: {r}") },
+    Shape::Rect(w, h)  => { println(f"Area: {w*h}") },
+    Shape::Point       => { println("Point") },
 }
 ```
 
@@ -348,13 +358,14 @@ match opt {
     Some(ref x) => {
         // 'x' is a pointer to the value inside 'opt'
         // 'opt' is NOT moved/consumed here
-        println "{x.field}"; 
+        println(f"{x.field}");
     },
     None => {}
 }
 ```
 - Nested patterns: not documented in tour beyond the examples above.
 - Pattern guards (`if` in arms): not documented in tour.
+- Struct patterns (`Opt { has: true, val: v } =>`) are an error: they were never implemented. Match on the field instead: `match o.has { true => ..., _ => ... }`.
 
 Loops:
 ```
@@ -371,32 +382,26 @@ for i, val in 0..10 step 2 { ... }
 
 let arr: int[5] = [1, 2, 3, 4, 5];
 for val in arr {                 // iterate fixed-size array directly
-    println "{val}";
+    println(f"{val}");
 }
 
 while x < 10 { ... }
-
-do { ... } while x < 10;
 
 outer: loop {
     if done { break outer; }
 }
 
-for _ in 0..5 { ... }            // repeat N times
+for _ in 0..5 { ... }            // repeat N times (replaces the removed `repeat n { }`)
 ```
 
-Advanced control:
-```
-guard ptr != NULL else { return; }   // run else and return if condition false
-unless is_valid { return; }          // if not true
-```
+Removed in 0.5 (compile errors that name the replacement): `unless c { }` and `guard c else { }` are `if !c { }`; `repeat n { }` is `for _ in 0..n { }`; `do { } while c;` is `while`.
 
 ---
 
 ## 6. Operators
-URL: https://docs.zenc-lang.org/tour/06-operators/
+URL: https://zenc-lang-ce.github.io/docs/tour/06-operators/
 
-Operator overloading: implement the method name on the struct.
+Operator overloading: implement the method name on the struct. `Vec::index` is gone: use `v.get(i)` or `v[i]`.
 
 | Category | Operator | Method |
 |---|---|---|
@@ -408,7 +413,7 @@ Operator overloading: implement the method name on the struct.
 | Unary | `-` | `neg` |
 | | `!` | `not` |
 | | `~` | `bitnot` |
-| Index | `a[i]` | `get(a, i)` |
+| Index | `a[i]` | `get(a, i)` (only `get`; an old `index` method must be renamed) |
 | | `a[i, j]` | `get(a, i, j)` |
 | | `a[i] = v` | `set(a, i, v)` |
 
@@ -454,51 +459,54 @@ Auto-dereference: `ptr.field` and `ptr.method()` dereference automatically, like
 ---
 
 ## 7. Printing and String Interpolation
-URL: https://docs.zenc-lang.org/tour/07-printing-interpolation/
+URL: https://zenc-lang-ce.github.io/docs/tour/07-printing-interpolation/
 
-Print keywords:
+`print`, `println`, `eprint` and `eprintln` are functions of `std/io.zc`. Each takes ONE string and prints it as text (a `%` is printed as is). Import `std/io.zc` to use them.
 ```
-print "..."        // stdout, no newline
-println "..."      // stdout + newline
-eprint "..."      // stderr, no newline
-eprintln "..."    // stderr + newline
-```
+import "std/io.zc"
 
-Shorthands:
+print("Loading... ");     // stdout, no newline
+println("done");          // stdout + newline
+eprint("warn ");          // stderr, no newline
+eprintln("no config");    // stderr + newline
 ```
-"Hz";        // same as: println "Hz";
-"Hz"..       // same as: print "Hz"
-!"Err"       // same as: eprintln "Err"
-!"Err"..     // same as: eprint "Err"
-```
+- The argument must be a string: `println(f"{n}")` prints a number. For `%d`-style formatting call `printf`.
+- Removed in 0.5: `println "x"`, `print "x"`, the shorthands `"text";` (now `println("text");`), `"text"..;` (`print("text");`), `!"text";` (`eprintln("text");`), and the printf-style `print(fmt, ...)`.
 
-Interpolation:
+Interpolation (only `f"..."`):
 ```
-println "Value: {x}, Name: {name}";
+let x = 42;
+let name = "Zen";
+println(f"Value: {x}, Name: {name}");
+let json = f"JSON: {{\"key\": \"value\"}}";   // {{ and }} are literal braces, only inside f"..."
 ```
-- Expressions go inside `{}`. Examples in the tour: `{x}`, `{w*h}`, `{x.field}`, `{(int)c}`, `{(uint)r_esc:X}` (format specifier after `:`).
-- Interpolation is implicit whenever `{...}` appears. `f"..."` forces it explicitly.
-- `{{` and `}}` produce literal braces.
-- `r"..."`: raw string, no interpolation and no escapes.
+- Only strings prefixed with `f` interpolate. Expressions go inside `{}`: `{x}`, `{w*h}`, `{x.field}`, `{(int)c}`, `{(uint)r:X}` (format specifier after `:`).
+- A plain `"..."` is an ordinary string: `{` and `}` are plain characters, `{{`/`}}` are NOT escapes there. Checked with zc 0.5.2-rc3: `println("t {n}")` and `let s = "t {n}";` both compile and print `t {n}` (no error). The migration guide and reference/07 say this is a compile error "in this release"; zc 0.5.2-rc3 does not report it, so do not rely on either behaviour: write `f"..."` when you interpolate.
+- `r"..."`: raw string, no interpolation and no escapes. `r'{"key": "value"}'` also works.
 
 Multiline:
 ```
-"""..."""      // raw, implicit interpolation
-f"""..."""     // explicit interpolation
-r"""..."""     // no interpolation, no escapes
+"""..."""      // plain: no interpolation
+f"""..."""     // interpolates {expr}; {{ and }} are literal braces
+r"""..."""     // raw: no interpolation, no escapes
 ```
 - Useful for embedded languages (GLSL, HTML) and for generating C in `comptime`.
 
-Input:
+Input (`? "prompt"` is removed):
 ```
-? "Prompt text"              // prints prompt (no newline), reads a line
-? "Enter age: " (age)        // also scans into `age`; format inferred from type
+print("How old are you? ");
+let line = readln();        // reads a line from stdin without the newline
+if line != NULL {           // NULL at end of input
+    let age = atoi(line);
+    free(line);             // the caller frees the line
+}
 ```
+- Migration: `? "p" (a, b);` is `print("p");` then `readln(a, b);`; `? a, b;` is `readln(a, b);`.
 
 ---
 
 ## 8. Memory Management
-URL: https://docs.zenc-lang.org/tour/08-memory-management/
+URL: https://zenc-lang-ce.github.io/docs/tour/08-memory-management/
 
 Defer (runs at scope exit, LIFO order):
 ```
@@ -507,10 +515,7 @@ defer fclose(f);
 ```
 - `return`, `break`, `continue`, `goto` are NOT allowed inside a `defer` block.
 
-Autofree (memory freed automatically at scope exit):
-```
-autofree let types = malloc(1024);
-```
+`autofree` is removed in 0.5: write `let p = alloc(...); defer free(p);`, or implement `Drop`. `alloc`, `alloc_n` and `zalloc` return zeroed memory.
 
 Resource semantics (move by default):
 - Types with destructors (files, vectors, malloc'd pointers) are resources. Assignment moves ownership; the original becomes invalid ("Use of moved value").
@@ -550,7 +555,7 @@ Allocators: the memory page contains no allocator examples. See section 17 for `
 ---
 
 ## 9. Object Oriented Programming
-URL: https://docs.zenc-lang.org/tour/09-oop/
+URL: https://zenc-lang-ce.github.io/docs/tour/09-oop/
 
 Methods (defined with `impl`):
 ```
@@ -634,7 +639,7 @@ impl MyRange {
 }
 
 for i in my_range {
-    println "{i}";
+    println(f"{i}");
 }
 ```
 
@@ -704,7 +709,7 @@ Derive: `@derive(...)` auto-implements `Debug`, `Eq`, `Copy`, `Clone` (see secti
 ---
 
 ## 10. Generics
-URL: https://docs.zenc-lang.org/tour/10-generics/
+URL: https://zenc-lang-ce.github.io/docs/tour/10-generics/
 
 ```
 // Generic struct
@@ -727,26 +732,31 @@ struct Pair<K, V> {
 
 ---
 
-## 11. Concurrency (Async/Await)
-URL: https://docs.zenc-lang.org/tour/11-concurrency/
+## 11. Concurrency
+URL: https://zenc-lang-ce.github.io/docs/tour/11-concurrency/
 
-Built on pthreads.
+Threads come from `std/thread.zc` (pthreads). `Thread::spawn` runs a function or closure in a new thread; `join` waits for it.
 ```
-async fn fetch_data() -> string {
-    // Runs in background
-    return "Data";
+import "std/thread.zc"
+import "std/io.zc"
+
+fn fetch_data(id: int) {
+    println(f"Worker {id} running in the background");
 }
 
 fn main() {
-    let future = fetch_data();
-    let result = await future;
+    let t = Thread::spawn(fn() {
+        fetch_data(1);
+    }).unwrap();
+    t.join();
 }
 ```
+- `async fn` and `await` are removed in 0.5: call the function directly, or use `std/thread.zc`.
 
 ---
 
 ## 12. Advanced & Metaprogramming
-URL: https://docs.zenc-lang.org/tour/12-advanced/
+URL: https://zenc-lang-ce.github.io/docs/tour/12-advanced/
 
 Comptime blocks: see section 13 for full examples.
 
@@ -773,7 +783,7 @@ fn main() {
 }
 ```
 
-Generic C macros: `#define MAX_BUFFER 1024` (tour recommends `def` for simple constants).
+`#define` and `#include` in Zen C code are deprecated (warning): use `def` and `import`.
 
 Conditional compilation with `@cfg`:
 ```
@@ -789,13 +799,13 @@ fn init_graphics() { /* ... */ }
 
 @cfg(not(USE_OPENGL))
 @cfg(not(USE_VULKAN))
-fn fallback_init() { println "No backend selected"; }
+fn fallback_init() { println("No backend selected"); }
 ```
 - Combinators: `not`, `any`, `all`.
 
 Attributes:
-- Built-ins in a table: `@inline`, `@packed`, `@align(N)`, `@constructor`/`@destructor`, `@section`, `@export`, CUDA `@global`/`@device`/`@host`.
-- `@derive(...)` auto-implements `Debug`, `Eq`, `Copy`, `Clone`.
+- Built-ins in a table: `@required` (warn if result ignored), `@deprecated("msg")`, `@inline`, `@noinline`, `@packed`, `@align(N)`, `@constructor`/`@destructor`, `@unused`, `@weak`, `@section("name")`, `@noreturn`, `@pure`, `@cold`, `@hot`, `@export`, `@comptime`, `@cfg(...)`, `@ctype("type")` (overrides the C type of a parameter), CUDA `@global`/`@device`/`@host`.
+- `@derive(...)` auto-implements `Debug`, `Eq`, `Copy`, `Clone`. `@derive(Eq)` generates `fn eq(self, other: T*)`, so `a == b` on non-Copy structs passes `b` by reference and does not move it.
 - Unknown attributes pass through as GCC/Clang `__attribute__`.
 
 Inline assembly:
@@ -846,19 +856,23 @@ fn main() { ... }
 - Directives: `link`, `lib`, `include`, `framework`, `cflags`, `define`, `pkg-config`, `shell`, `get`.
 - OS guards: `linux:`, `windows:`, `macos:` / `darwin:`. `${VAR}` expands env vars.
 
-Keywords: the page lists reserved keywords by group (not reproduced here).
+Keywords reserved in Zen C:
+- Declarations: `alias def enum fn impl import let module opaque struct trait union use`.
+- Control flow: `break catch continue defer else for goto if loop match return try while`.
+- Special: `asm assert comptime const embed launch ref sizeof static test volatile`; constants `true false null`; operators `and or`.
+- C keywords (`auto case char default do double extern float inline int long ...`) are reserved too.
 
 ---
 
 ## 13. Comptime (Compile-Time Execution)
-URL: https://docs.zenc-lang.org/tour/13-comptime/
+URL: https://zenc-lang-ce.github.io/docs/tour/13-comptime/
 
 ```
 comptime {
     yield("def build_date = \"2024-01-01\";");
 }
 
-println "Build Date: {build_date}";
+println(f"Build Date: {build_date}");
 ```
 - `yield(str)` / `code(str)`: emit generated source. All code generation must use `yield()` or `code()`. Old `printf`/`println` generation no longer works.
 
@@ -928,7 +942,7 @@ comptime {
     yield("\";");
 }
 
-println "Running on: {PLATFORM}";
+println(f"Running on: {PLATFORM}");
 ```
 
 `@comptime` functions (callable from comptime blocks and runtime code):
@@ -942,12 +956,12 @@ comptime {
     expect(double_ct(21) == 42, "@comptime function works");
 }
 ```
-- Tip: use raw strings in comptime to avoid `{` being treated as interpolation: `code(r"fn test() { return 42; }")`.
+- Tip: use raw strings in comptime for generated code with braces: `code(r"fn test() { return 42; }")`. In `f"..."`, braces are escaped with `{{` and `}}`.
 
 ---
 
 ## 14. C Interoperability
-URL: https://docs.zenc-lang.org/tour/14-interop/
+URL: https://zenc-lang-ce.github.io/docs/tour/14-interop/
 
 Trusted import (no type checking by Zen C; errors caught later by C compiler):
 ```
@@ -975,36 +989,38 @@ fn main() {
 - `import "file.h"`: registers header as a named module (`file::fn()`).
 - `include <file.h>`: only emits `#include` into generated C. No symbols added; use `extern fn`.
 
-Standard library modules listed in this page: `std/vec`, `std/string`, `std/map`, `std/fs`, `std/io`, `std/json`, `std/thread`, `std/net`, `std/regex`, `std/simd`, among others.
+Standard library modules listed in this page: `std/vec`, `std/string`, `std/map`, `std/fs`, `std/io`, `std/json`, `std/thread`, `std/net`, `std/regex`, `std/simd`, among others (see section 18).
 
 ---
 
 ## 15. Unit Testing Framework
-URL: https://docs.zenc-lang.org/tour/15-unit-testing-framework/
+URL: https://zenc-lang-ce.github.io/docs/tour/15-unit-testing-framework/
 
 ```
+import "std/io.zc"
+
 test "unittest1" {
-    "This is an unittest";
+    println("This is an unittest");
 
     let a = 3;
     assert(a > 0, "a should be a positive integer");
 
-    "unittest1 passed.";
+    println("unittest1 passed.");
 }
 ```
 - `test "name" { ... }` blocks. Tests do not require a `main`.
-- `assert(condition, message)`: fails the test with the message if false.
-- Run all top-level tests in a file: `zc run my_file.zc`
+- `assert(condition, message)`: fails the test with the message if false. Outside a `test` block a failing `assert` stops the program with exit code 1.
+- Run all top-level tests in a file: `zc run my_file.zc`. `zc run main.zc a b` passes `a` and `b` to the program (extra source files after the first are only read by `zc build`).
 
 Tooling (not syntax):
-- `zc-lsp`: language server over stdio (JSON-RPC 2.0).
-- `zc-repl`: REPL. Commands include `:help`, `:vars`, `:funcs`, `:type <expr>`, `:c <stmt>`, `:time <expr>`, `:save`, `:load`, `:watch`, `:quit`. History in `~/.zprep_history`, init in `~/.zprep_init.zc`.
+- Separate programs: `zc-lsp` (language server over stdio, JSON-RPC 2.0), `zc-repl`, `zc-doc`, `zc-format`. `zc lsp`, `zc repl`, `zc doc` and `zc format` still work but are deprecated; `--zen` is gone.
+- `zc-repl`: a line at a time; `zc-repl -c '<line>'` runs one line. Commands: `:help`, `:quit`, `:clear`, `:history`, `:undo`, `:delete <n>`, `:edit [n]`, `:reset`, `:vars`, `:funcs`, `:structs`, `:imports`, `:show <name>`, `:type <expr>`, `:doc <name>`, `:c <code>`, `:time <expr>`, `:watch <expr>`, `:unwatch <n>`, `:run`, `:save <file>`, `:load <file>`, `:reload`, `:plot <array>`, `! <cmd>`. The session is saved to `~/.zenc_history` on exit and loaded again on start (`:reset` empties it). `:run`, `:time`, `:type`, `:c` and `:vars` call `zc`, so keep `zc-repl` next to it.
 - Debugging with LLDB/GDB. The page gives VS Code `tasks.json` and `launch.json` examples building with `-g -O0`.
 
 ---
 
 ## 16. Diagnostics
-URL: https://docs.zenc-lang.org/tour/16-diagnostics/
+URL: https://zenc-lang-ce.github.io/docs/tour/16-diagnostics/
 
 Warning categories (enable with `-W<cat>`, disable with `-Wno-<cat>`):
 | Category | Covers | Default |
@@ -1038,7 +1054,7 @@ zc run app.zc --cuda
 zc transpile app.zc --cuda -o app.cu
 zc app.zc --objc --cc clang
 ```
-- Backends: GCC, Clang, Zig, TCC (`--cc`).
+- Backends: GCC, Clang, Zig (all features) and TCC (`--cc`; about 98%: no Intel asm, no `__attribute__((constructor))`).
 
 C++ interop:
 ```
@@ -1108,6 +1124,7 @@ Objective-C:
 //> linux: cflags: -fconstant-string-class=NSConstantString -D_NATIVE_OBJC_EXCEPTIONS
 //> linux: link: -lgnustep-base -lobjc
 
+import "std/io.zc"
 include <Foundation/Foundation.h>
 
 fn main() {
@@ -1116,7 +1133,7 @@ fn main() {
         NSLog(@"Hello from Objective-C!");
         [pool drain];
     }
-    println "Zen C works too!";
+    println("Zen C works too!");
 }
 ```
 
@@ -1136,7 +1153,7 @@ warning: Undefined function 'abs'
 ---
 
 ## 17. MISRA Rules
-URL: https://docs.zenc-lang.org/tour/17-misra-rules/
+URL: https://zenc-lang-ce.github.io/docs/tour/17-misra-rules/
 
 Enable with: `zc build app.zc --misra` (violations are compile-time errors).
 
@@ -1172,17 +1189,17 @@ enum Color { Red; Green; Blue; }
 // Bad -- missing Blue:
 fn describe(c: Color) {
     match c {
-        Color::Red => { println "red"; }
-        Color::Green => { println "green"; }
+        Color::Red => { println("red"); }
+        Color::Green => { println("green"); }
     }
 }
 
 // Good:
 fn describe(c: Color) {
     match c {
-        Color::Red => { println "red"; }
-        Color::Green => { println "green"; }
-        Color::Blue => { println "blue"; }
+        Color::Red => { println("red"); }
+        Color::Green => { println("green"); }
+        Color::Blue => { println("blue"); }
     }
 }
 
@@ -1195,10 +1212,10 @@ import "std/io.zc"
 
 // Bad:
 var x = 10;
-const MAX = 100;
+const MAX = 100;     // top-level `const` is an error in 0.5 even without --misra
 // Good:
 let x = 10;
-def MAX = 100;
+def MAX = 100;       // or: let MAX: const int = 100;
 
 let x = 10;
 if true {
@@ -1246,7 +1263,6 @@ error: MISRA Rule Zen 2.2: tuple with 3 or more fields shall be replaced
 ---
 
 ## 18. Standard Library Overview
-URL: https://docs.zenc-lang.org/std/
 
 Modules (by name, one-line description from the overview):
 - BigFloat: arbitrary-precision float (`std/bigfloat`)
@@ -1270,7 +1286,7 @@ Modules (by name, one-line description from the overview):
 - Process: process execution (`std/process`)
 - Result: `Ok`/`Err` (`std/result`)
 - Regex (`std/regex`)
-- Random: PRNG (`std/random`)
+- Random: PRNG, each `Random` has its own generator state (`std/random`)
 - SIMD: vector types (`std/simd`)
 - Queue: FIFO ring buffer (`std/queue`)
 - Set: generic hash set (`std/set`)
@@ -1284,7 +1300,9 @@ Modules (by name, one-line description from the overview):
 - Vector: growable array (`std/vec`)
 - Also listed: `std/core`, `std/arena`, `std/sys/info`, `std/sys/mman`, `std/sys/signal`, `std/sys/stat`, `std/sys/user`.
 
-Detailed API (Vec/Map/Set/String methods, enum comparison helpers, Option/Result methods) is in per-module pages, not in the tour. Not fetched.
+Detailed API (Vec/Map/Set/String methods, enum comparison helpers, Option/Result methods) is in per-module pages, not in the tour.
+
+0.5 changes: `to_string()` returns `char*` everywhere (`Complex` and `JsonValue` used to return `String`); JSON `len()` and `BigInt`/`BigFloat` `free_mem()` are deprecated, use `length()` and `free()`; `Vec::index` is gone (`v.get(i)`, `v[i]`); `std/io.zc` provides `print`, `println`, `eprint`, `eprintln` (one string) and `readln`.
 
 ---
 

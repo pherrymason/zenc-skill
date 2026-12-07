@@ -23,18 +23,9 @@ zc build -w main.zc -o build/main
 zc check main.zc                   # front-end only; does NOT catch C-level errors
 ```
 
-- Since `zc v0.4.4-449` (clean rebuild with the toolchain `PREFIX`) the std is
-  found without flags. Passing `-I <toolchain>/share/zenc` is harmless and
-  still needed with older binaries. `ZC_ROOT` does not help.
 - zsh does not word-split variables: never put `-I path` in one variable.
 - `zc check` passes code that later fails in the C compiler (bad casts,
   undeclared constants). Always validate with `zc run`/`zc build`.
-- Always pass `-o` to `zc build`/`zc run` when a `foo.c` sits next to
-  `foo.zc`: without it the intermediate C is written to `./foo.c` and then
-  deleted, so your own `foo.c` is lost (bug 87).
-- `zc check` does not know `typedef struct {…} V;` from an imported C header
-  ("Unknown struct", bug 88) and a type made with `#define` warns "Unknown
-  type (assuming external C struct)"; `zc build` compiles both.
 - Filter the noisy clang output:
   `zc run -w f.zc 2>&1 | grep -vE 'warning:|note:|^[0-9]+ warnings' | grep -vE '^\s+[0-9~^|]'`
 
@@ -52,25 +43,22 @@ A file with `test` blocks and no `main` runs them with `zc run`. Output:
 
 The message of `assert` must be a string literal: `assert(ok, s.c_str())`
 is "Unexpected token '.' while parsing expression" (verified with
-`v0.5.2-rc2-130`). Print the value before the assert instead.
+`v0.5.2-rc3`). Print the value before the assert instead.
 
 ## Verified idioms
 
 ### Names taken by the std
 Do not name a type like a std generic (`Box`, `Vec`, `Option`, `Map`, `Set`,
-`Result`...): since the bug 20 fix it is a clear "clashes with the generic
-struct" error (before, the two were silently mixed).
+`Result`...): it is a "clashes with the generic struct" error.
 
 ### Function pointers (`fn*`)
 - `alias Op = fn*(Cpu*, Arg) -> bool;` and a method as value: `Cpu::lda`
   (call it with the receiver first: `inst.method(self, arg)`). A zeroed
   struct leaves it `NULL` (`if inst.method == NULL`).
-- An array of `fn*` works as a field or a local (bug 141, fixed in PR #395,
-  verified with `v0.5.2-rc1-80`): `ops: Op[256];`, `t.ops[1] = Cpu::dec;`,
+- An array of `fn*` works as a field or a local: `ops: Op[256];`, `t.ops[1] = Cpu::dec;`,
   `t.ops = [Cpu::inc, Cpu::dec];`, `let a: Op[2] = [f, g];`, a zeroed entry
   is `NULL`, call it with `t.ops[1](&c, 2)`. Also `alias Pair = Op[2];` with
-  `Pair*`, `sizeof(Pair)` and capturing it in a lambda. Older binaries
-  needed the `fn*` wrapped in a `@derive(Copy)` struct.
+  `Pair*`, `sizeof(Pair)` and capturing it in a lambda.
 - Assigning an array literal to an array field works: `self.xs = [1, 2, 3];`.
   So does `p.xs = arr;` with an array variable. But an array **variable** as
   a field value inside a struct literal (`P{ xs: arr }`) passes `zc check`
@@ -91,26 +79,21 @@ struct" error (before, the two were silently mixed).
 `f32`/`f64` (see `src/ast/primitives.c`): no `alias` needed.
 
 ### C keywords
-A C keyword (`double`, `int`, `char`, `float`, `long`, `unsigned`, `register`, `short`...) cannot
-name a variable, parameter, field or free function: it is a clear error since
-the bug 29 fix (before, the generated C broke). Methods may use them
-(`fn default()`), since they are emitted as `Type__name`.
+A C keyword (`double`, `int`, `char`, `float`, `long`, `default`...) can name a
+variable, parameter, field, free function or method.
 
 ### Reserved words
-`trait`, `test`, `repeat`, `loop`, `guard` and `unless` are keywords
-(verified): they cannot name a variable, parameter, binding or field
-(`trait_value`, `test_id`, `asked_again` instead). `and` and `or` are
-reserved too, **also as method names** ("Cannot use reserved keyword 'and'
-as an identifier", verified with `v0.5.2-rc1-80`): a 6502 `and` is written
-`and_`. `C::not` as a method value gives "Expected identifier after ::";
-`xor` works. `await` gives "'await' was
-removed". Other language keywords from the tour that are likely reserved too:
-`defer`, `def`, `alias`, `opaque`, `use`, `or`, `comptime`, `embed`. Names
-that look risky but work: `autofree`, `async`, `step` (as variables), `Trait`
-(type), `Value`, `Source`, `Subject`, `Line`.
+`trait`, `test`, `repeat`, `loop`, `guard`, `unless`, `defer`, `def`, `alias`,
+`opaque`, `use` and `comptime` cannot name a variable, parameter, binding or
+field ("Cannot use reserved keyword", verified with `v0.5.2-rc3`):
+`trait_value`, `test_id` instead. `and` and `or` are reserved too, **also as
+method names**: a 6502 `and` is written `and_`. `C::not` as a method value
+gives "Expected identifier after ::"; `xor` works. `await` gives "'await' was
+removed". Names that work: `autofree`, `async`, `embed`, `step`, `Trait`,
+`Value`, `Source`, `Subject`, `Line`.
 
-### Removed syntax (since `v0.4.4-670`)
-The original removed these on 2026-10-25; each now gives a migration error:
+### Removed syntax (0.5)
+Each gives a migration error:
 `autofree let p = …` → `defer free(p)` or `Drop`; `async`/`await` →
 `std/thread.zc`; `unless c { }` and `guard c else { }` → `if !c { }`;
 `repeat n { }` → `for _ in 0..n { }`; `do { } while c;` → `while`.
@@ -120,30 +103,28 @@ The original removed these on 2026-10-25; each now gives a migration error:
 - Compile-time constants: `def SLOT_COST_EXAMINE = 1;` (top level), also
   typed: `def FNV_OFFSET: u64 = 0xcbf29ce484222325;`.
 - Top-level read-only value: `let LABEL: const string = "x";`
-- **Not** `const X: u8 = 1;` at top level: since the bug 02 fix it is a
-  clear parse error that points to `def` or `let NAME: const Type`.
+- **Not** `const X: u8 = 1;` at top level: it is an error that points to
+  `def` or `let NAME: const Type`.
 - Anything else that does not start a declaration at top level (`pub fn`,
-  `namespace`, a stray `}`) is an error "Unexpected 'X' at top level"
-  (bug 23 fix). Older `zc` skipped it silently. There is no
-  `pub` and no `namespace` in Zen C.
+  `namespace`, a stray `}`) is an error "Unexpected 'X' at top level". There
+  is no `pub` and no `namespace` in Zen C.
 - An `extern fn` for a function written in a `raw { }` block must match the
   C prototype exactly: a `char*` parameter is emitted as `char*`, so a C
-  `const char*` gives "conflicting types" (verified with `v0.5.2-rc2-130`).
+  `const char*` gives "conflicting types" (verified with `v0.5.2-rc3`).
 - A global defined in C: `extern let c_counter: int;` (also lists:
   `extern let a: f64, b: Point;`). Typed for the front-end, nothing emitted.
 - `comptime` output: string escapes (`\n`, `\"`, `\x41`) are processed, and
-  a `comptime` block inside a function emits statements (bugs 25 and 31).
+  a `comptime` block inside a function emits statements.
 - Zero-init a struct: `let s = State {};`
 
 ### Declaration order
-- Since `zc v0.4.4-571` the bodies of functions, methods and `test` blocks
-  are parsed after every declaration of the program, imports included. A body
+- The bodies of functions, methods and `test` blocks are parsed after every declaration of the program, imports included. A body
   can use functions, methods, `impl`s (also `impl Trait for X`, so implicit
   trait conversions work), generic functions and structs, overloaded
   operators and default arguments declared further down the file.
-- Exception: the bodies of generic templates (`fn f<T>`, methods of an `impl`
-  on a generic type) are still parsed in place and only see what is above.
-- Circular imports are still an error (see Modules).
+- Methods of an `impl` on a generic type also see functions declared further
+  down (verified with `v0.5.2-rc3`).
+- Circular imports work (see Modules).
 
 ### Expressions over several lines
 Break a long expression after the operator, never before it:
@@ -153,7 +134,7 @@ Break a long expression after the operator, never before it:
 
 ### Casts
 - C-style only: `(int)slot`, `(usize)raw`, `(u64)1 << (u64)e`.
-- `x as T` is not a cast: a clear error since the bug 01 fix.
+- `x as T` is not a cast: it is an error.
 
 ### Structs, methods, `self`
 ```zc
@@ -169,16 +150,15 @@ impl CaseFile {
   Mutating through `self` mutates the caller's value.
 - `.x` inside a method is shorthand for `self.x`.
 - `@derive` knows only `Clone`, `Copy`, `Debug`, `Eq`, `FromJson`, `ToJson`
-  (there are no user-defined derives). Any other name is an error since the
-  bug 39 fix (`zc v0.4.4-557`); before, a typo like `@derive(Cpy)` was
-  silently ignored. Traits cannot have default method bodies either.
+  (there are no user-defined derives). Any other name is an error. Traits
+  cannot have default method bodies either.
 - `.` auto-dereferences pointers: `case_file.entries` works on `CaseFile*`.
 - `impl T { ... }` can be split across several files (each importing the
   file that declares `T`). Use it to group behaviour by topic.
 
 ### Temporaries
 - Calling a method or an overloaded `==` on a temporary works, including a
-  field of a call result (`pairs.get(0).id == id`, bug 19 fixed).
+  field of a call result (`pairs.get(0).id == id`).
 - A function cannot return a fixed array (`-> Item[3]`): return a struct
   holding the elements.
 
@@ -207,19 +187,16 @@ impl Identifier<K> {
 struct PersonKind {}
 alias PersonId = Identifier<PersonKind>;
 ```
-- `@derive(Eq, Clone, Debug)` work on generic structs and enums since the bug 11
-  fix (`zc v0.4.4-562`); before, no instance got the methods. The derived
+- `@derive(Eq, Clone, Debug)` work on generic structs and enums. The derived
   `eq` takes the other value by pointer: `a == b`, `a != b` or `a.eq(&b)`
   (not `a.eq(b)`). Write `eq` by hand to take it by value. `a != b` uses
   `eq` when there is no `neq`, also for a hand-written `eq` on a generic.
 - Passing a `PropId` where a `PersonId` is expected is rejected by `zc` (and
-  so by the LSP) since the bug 14 fix (`zc v0.4.4-555`), by value, through a
-  pointer, in methods and in `Vec`/`Option`: "Expected
-  'Identifier<PersonKind>', but got 'Identifier<PropKind>'". Before, only clang
-  caught it by value, and through a pointer nothing did.
+  so by the LSP), by value, through a pointer, in methods and in
+  `Vec`/`Option`: "Expected 'Identifier<PersonKind>', but got
+  'Identifier<PropKind>'".
 - Non-generic alternative: `@derive(Eq, Copy) struct PersonId { value: u32; }`.
-- `opaque alias PersonId = u32;` works since the bug 03/04, 35 and 36 fixes
-  (`zc v0.4.4-553`). Outside the defining file it is a distinct type for
+- `opaque alias PersonId = u32;` works. Outside the defining file it is a distinct type for
   `let`, `==` and arguments (free functions and methods, also `Vec<PersonId>`
   and `Option<PersonId>`): passing an `ItemId` or a `3` where a `PersonId` is
   expected is "Type validation failed". Inside the defining file it converts
@@ -229,7 +206,6 @@ alias PersonId = Identifier<PersonKind>;
   keep the alias type (`found.unwrap().raw()`). But an opaque alias takes no
   generic `impl`: each ID would repeat its methods, so for a family of IDs
   `Identifier<K>` is the better fit.
-- An opaque alias of another opaque alias breaks the C output (bug 37).
 
 ### Enums
 ```zc
@@ -241,28 +217,17 @@ enum Value {                                     // tagged union with payloads
 }
 ```
 - Payload-less variants are written **without `()`**, in expressions and in
-  patterns: `slot != Slot::None`, `return Value::Nothing;`. Exception: a
-  variant of a generic enum instance outside `return` needs the `()`
-  (`let n = Maybe<int>::Nothing();`, bug 40). (Before the bug
-  09/10 fix, a variant name shared by two enums emitted a function pointer.)
-- Calling a method directly on a variant works with or without `()` since
-  the bug 26 fix (`SampleKit::Swab.inputs()`).
+  patterns: `slot != Slot::None`, `return Value::Nothing;`, also on a generic
+  enum (`let n = Maybe<int>::Nothing;`).
+- Calling a method directly on a variant works with or without `()`
+  (`SampleKit::Swab.inputs()`).
 - Bare variants also let `zc` see the type of comparisons: `self == Slot::Motive`
   inside `impl Slot` is rejected (`self` is `Slot*`); write `*self == ...`.
 - `(int)slot` to index `int[N]` arrays (Odin enumerated arrays `[Slot]T` →
   `T[SLOT_COUNT]`, with `def SLOT_COUNT = 8;`).
-- A method of a plain enum can return `Vec<ThatEnum>` (bug 22, fixed).
-- A plain enum can be a payload (`Motive(Motive)`) since the bug 08 fix.
-  Older binaries needed a wrapper struct:
-```zc
-@derive(Copy)
-struct MotiveBox { motive: Motive; }
-enum Value { Nothing, Motive(MotiveBox), ... }
-impl Value {
-    fn motive(motive: Motive) -> Value { return Value::Motive(MotiveBox { motive: motive }); }
-}
-```
-- Structs, identifiers and primitives as payloads are fine. Tagged enums are
+- A method of a plain enum can return `Vec<ThatEnum>`.
+- Plain enums, structs, identifiers and primitives as payloads are fine
+  (`Motive(Motive)`). Tagged enums are
   Copy (reuse after passing by value is fine) and can live in `@derive(Copy)`
   structs.
 - Struct literals zero-fill omitted fields: `Fact { id: x, value: v }`.
@@ -292,26 +257,14 @@ let half = match v { Value::Hour(h) => if h > 12 { 2 } else { 1 }, _ => 0 };
 let name = match v { Value::Hour(_h) => "hour", _ => "day" };
 let hour = match v { Value::Hour(h) => h, _ => return -1 };
 ```
-  (Bugs 06, 80, 83 and 84, fixed in `v0.4.4-677`/`678`.)
-- An `if` expression with string literal branches (bug 85): the plain form
-  `let x = if c { "a" } else { "b" };` works since `v0.5.2-rc2-130`, but an
-  `else if` chain still fails with "a string on its own no longer prints"
-  (`if c { "a" } else if d { "b" } else { "c" }`). Use a `match`, or assign
-  inside `if` statements.
-- An arm without braces cannot use the `println "…"` shorthand (bug 81):
-  `"a" => { println "a"; }`.
-- To mutate a payload through a pointer, match the pointer: `match self
-  { E::A(ref m) => { m.count = 1; } }`, `match p { ... }`. With `match *self`,
-  `match *p` or `match *param` the C copies the enum first
-  (`E _temp = (*p);`) and `ref m` points into that copy: the write is
-  silently lost (issue #308, 2026-11-12). A variable or a field as subject is
-  fine, and reading works either way.
-- Struct patterns with field values (`Opt{ has: true, val: v }`) do not check
-  the value (the arm always matches) and do not compile for a non-generic
-  struct (bug 82). Match on an enum instead.
+- An `if` expression with string literal branches works, `else if` chains
+  included: `let x = if c { "a" } else if d { "b" } else { "c" };`.
+- To mutate a payload, bind with `ref`: `match *self { E::A(ref m) => {
+  m.count = 1; } }` writes into `self` (verified with `v0.5.2-rc3`).
+- Struct patterns (`Opt{ has: true, val: v } =>`) are an error ("Struct
+  patterns are not supported in match"): match on a field instead.
 - Methods on a match binding work (`Value::Window(mine) => { return
-  mine.eq(x); }`), also when `impl Window` comes later in the file (bug 12, no
-  longer reproduces; since `v0.4.4-571` bodies see every declaration). The
+  mine.eq(x); }`), also when `impl Window` comes later in the file. The
   clean pattern for "same variant and same content" is one level of match
   plus `as_*` accessors:
 ```zc
@@ -324,16 +277,13 @@ fn eq(self, other: Value) -> bool {
     return false;
 }
 ```
-- An exhaustive match that uses `||` patterns still warns "Add a default
-  '_' case"; harmless.
 - A `match` whose arms all `return` ends the function when it covers every
   variant (plain or with payloads) or has a `_` arm: no final `return` is
-  needed, and one there warns "Unreachable code detected" (verified with
-  `v0.5.2-rc1-80`). Without every case it is "may not return a value on all
-  code paths". (Older binaries needed the final `return`.)
+  needed, and one there warns "Unreachable code detected". Without every case
+  it is "may not return a value on all code paths". Without a `_` arm clang
+  warns `-Wreturn-type` (hidden by `-w`); harmless.
 - `panic(...)` and a call to a `@noreturn` function end the flow, as
-  `return` does (bug 173, PR #408; in the toolchain since
-  `v0.5.2-rc1-96`): `fn f() -> int { panic("todo"); }` and a last arm
+  `return` does: `fn f() -> int { panic("todo"); }` and a last arm
   `_ => panic(...)` compile, and code after them is "Unreachable code".
   C's `exit(...)` still does not: wrap it in a `@noreturn fn`.
 - `panic(f"opcode 0x{op:02X}")` works: the message can be an f-string with
@@ -352,13 +302,12 @@ impl Value {
 ```
 - Equality of tagged enums: write `fn eq(self, other: Value) -> bool` with a
   nested match per variant (defining `eq` also overloads `==`), or use
-  `@derive(Eq)`: since the bug 41 fix (`zc v0.4.4-564`) it compares the
-  variant and its values with `==` (before, only the variant). The values'
+  `@derive(Eq)`: it compares the variant and its values with `==`. The values'
   types need `==`: a struct or enum payload without `eq` is a C error. A
   struct deriving Eq compares a field of such an enum the same way.
 - A variant of a generic enum with several values (`Pair(T, int)`) and a
   variant whose only value is a tuple (`Duo((int, int))`) cannot be
-  constructed (bug 43).
+  constructed (bug 43, verified with `v0.5.2-rc3`).
 
 ### Traits
 ```zc
@@ -376,12 +325,9 @@ enabled_cost(&action_availability);   // a trait value is a reference: pass &x
 - A trait-typed parameter or variable holds a pointer to the value
   (`let shape: Shape = &circle;`); calls dispatch dynamically. In the C it is
   `{ void* self; VTable* vtable; }`.
-- `&x` converts to a trait value both for free functions and for methods:
-  `game.charge(&result)` (bug 21, fixed). **Only for `&identifier`**: `&s.field`
-  does not convert (`let t: Header = &pak.header;`, `take(&pak.header)` and
-  `&self.header` are all rejected by `zc check`), and the explicit cast
-  `(Header)&pak.header` is dropped in the C (bug 132). Workaround: a named
-  pointer first — `let raw: InesHeaderV1* = &pak.header; let t: Header = raw;`.
+- `&x` converts to a trait value for free functions and for methods:
+  `game.charge(&result)`, also from a field: `let t: Header = &pak.header;`,
+  `take(&pak.header)` (verified with `v0.5.2-rc3`).
 - Implement with `impl Trait for Type { ... }` (or
   `impl Availability for ActionAvailability`): every method of the trait, same
   signature. A trait method declared **without** `self` (`fn kind() -> u8;`)
@@ -398,15 +344,14 @@ enabled_cost(&action_availability);   // a trait value is a reference: pass &x
 
 ### Default arguments
 - Work on free functions: `fn add(amount: int, extra: int = 5)`, also with
-  enum defaults: `slot: Slot = Slot::Victim()`.
-- Work on methods too (bug 16, fixed): `fn link(self, origin: UnknownId,
+  enum defaults: `slot: Slot = Slot::Victim`.
+- Work on methods too: `fn link(self, origin: UnknownId,
   note: string = "")` called as `case_file.link(origin)`.
 - A default can be any expression evaluated at the call:
   `weights: ConfidenceWeights = ConfidenceWeights::neutral()`.
-- A default must not name another parameter (bug 115, issue #118):
-  `fn two(a: int, b: int = a + 1)` is written as is at the call, so `a` is the
-  caller's variable (a silently wrong value, or a C error). Pass it explicitly
-  or compute it inside the function from an `Option`/sentinel.
+- A default cannot name another parameter: `fn two(a: int, b: int = a + 1)`
+  is an error ("The default value of 'b' uses the parameter 'a'"). Pass it
+  explicitly or compute it inside the function from an `Option`/sentinel.
 
 ### Option, tuples, multiple returns
 - `Option<T*>` works: a lookup into a `Vec` of non-Copy structs can return
@@ -415,8 +360,7 @@ enabled_cost(&action_availability);   // a trait value is a reference: pass &x
 - Odin `(T, bool)` → `Option<T>`: `Option<T>::Some(v)`, `Option<T>::None()`,
   `.is_some()`, `.is_none()`, `.unwrap()`, `.unwrap_or(d)`.
 - Tuples: `fn split(n: int) -> (int, bool) { return (a, b); }`,
-  `let (half, even) = split(7);`, also holding structs (`-> (Item, int)`,
-  bug 17 fixed).
+  `let (half, even) = split(7);`, also holding structs (`-> (Item, int)`).
 
 ### Collections
 - `Vec<T>` (`import "std/vec.zc"`): `new`, `push`, `pop`, `get(i)`,
@@ -471,47 +415,40 @@ let part: [u8] = pak.prg[1..3];               // slice field
 ### Strings and printing
 - `string` = `char*`. A `String` is not a `string`: pass `s.c_str()` where a
   `string` is expected. Literals are fine for static labels. Compare with
-  `strcmp(a, b) == 0` (the tour says `string == string` compares values;
-  not verified).
+  `a == b`: `string == string` compares the contents (verified with
+  `v0.5.2-rc3`).
 - `String` (`std/string.zc`): `String::new("x")`, `append_c("y")`,
   `c_str()`, `length()`, `eq_str("x")`, `starts_with`, `contains_str`.
 - Since 0.5 (RFC 0001): `print`/`println`/`eprint`/`eprintln` are functions
   of `std/io.zc` (import it) taking one string, and only `f"..."`
-  interpolates: `println(f"a {x} b {obj.field} {fn_call()}");`. A plain
-  `"..."` (or `"""..."""`) with `{expr}` is an error; `{{`/`}}` escape only
-  inside `f"..."`. `println "x"`, a bare `"x";` and `? "prompt"` are gone
+  interpolates: `println(f"a {x} b {obj.field} {fn_call()}");`. In a plain
+  `"..."` (or `"""..."""`) braces are text (`"{\"k\": 1}"`, GLSL);
+  `{{`/`}}` escape only inside `f"..."`. `println "x"`, a bare `"x";` and `? "prompt"` are gone
   (input: `readln()`, caller frees, `NULL` at end of input).
-- Method calls inside `{}` work, including on a variable that came from a
-  method of an enum (bug 05, fixed): `f"{found.unwrap()}"`.
+- Method calls inside `{}` work: `f"{found.unwrap()}"`. A string literal
+  inside `{}` does not (`f"{clen("abc")}"` is "Unclosed interpolation
+  brace"): use a variable.
 - An `f"..."` used as a value writes into a `static char[8192]` of its own
-  call site (verified with `v0.5.2-rc2-130`): the result is overwritten the
+  call site (verified with `v0.5.2-rc3`): the result is overwritten the
   next time that line runs. Two labels built by the same `f"..."` in a loop
   end up equal. Copy what must outlive the next call (`strdup`, an arena).
-
-- A plain `"..."`/`"""..."""` containing `{` (GLSL, JSON) is the "only
-  f\"...\" strings interpolate" error: use a raw string, `r"""..."""`
-  (verified 2026-11-24 with a GLSL shader as `let X: const string = r"""…""";`).
 
 ### Modules
 - `import "./relative/file.zc"` (relative to the importing file);
   `import "std/vec.zc"`.
 - Imports are transitive and diamond imports are fine.
-- **Circular imports are an error** (deliberate: imports are parsed in place,
-  depth first). Order files acyclically: put all the types of a package in one
-  file (`<package>_types.zc`), then behaviour files that import it.
+- Circular imports work, also with types of each file used in the other
+  (verified with `v0.5.2-rc3`).
 - Put each `impl` right below its type when its methods only use that type and
   what the types file already imports; move to a topic file only what needs
   other behaviour files. "It compiles" does not prove a method can live there:
   the C is generated from the whole program and resolves calls the parser never
   saw — judge by which functions and constants the methods use.
-- **There are no namespaces for free functions**: two modules defining
-  `fn describe()` collide in C (`redefinition of 'describe'`), and even
-  `import "x.zc" as ns` mangles by file basename (`helpers__describe`), so
-  two `helpers.zc` still collide. Rules:
-  - Prefer methods (`Type::name` mangles to `Type__name`): type names must be
-    globally unique, method names need not.
-  - Free functions must have globally unique names.
-  - File basenames must be globally unique across the project.
+- Two plain imports defining the same free function (`fn describe()`) are a
+  "Redefinition of function" error. `import "a/helpers.zc" as x` and
+  `import "b/helpers.zc" as y` keep them apart (`x::describe()`), also with
+  the same file basename (verified with `v0.5.2-rc3`). Methods
+  (`Type::name`) never collide; type names must be globally unique.
 
 ## Odin → Zen C quick map
 
@@ -519,13 +456,13 @@ let part: [u8] = pak.prg[1..3];               // slice field
 |---|---|
 | `X :: distinct u32` | `alias X = Identifier<XKind>;` (see Identifiers) |
 | `X :: enum u8 {...}` | `enum X { A = 0, B, ... }` |
-| `X :: union {A, B}` | `enum X { Nothing, A(A), B(B) }` (+ `as_a()` / `eq` methods; plain enums boxed) |
+| `X :: union {A, B}` | `enum X { Nothing, A(A), B(B) }` (+ `as_a()` / `eq` methods) |
 | `v.(T)` / `t, ok := v.(T)` | `v.as_t()` → `Option<T>` |
 | `bit_set[E]` | `EnumSet<E>` |
 | `[E]T` enumerated array | `T[E_COUNT]` indexed by `(int)e` |
 | `[dynamic]T` | `Vec<T>` |
 | `map[Id]T` | `IdMap<T>` (string keys: `Map<T>`) |
-| `[]T` slice param | `Vec<T>*` (or `T*` + count) |
+| `[]T` slice param | `[T]` (see Slices) |
 | `proc(s: ^S, ...)` | method `fn name(self, ...)` in `impl S` |
 | `(T, bool)` return | `Option<T>` |
 | `X :: 3` constant | `def X = 3;` |
